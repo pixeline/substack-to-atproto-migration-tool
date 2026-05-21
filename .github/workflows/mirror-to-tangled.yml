@@ -1,0 +1,45 @@
+name: Mirror to Tangled
+
+# Mirrors main + tags to tangled.org/<your-did> on every push to main.
+# GitHub is the source of truth; tangled is a downstream read-only mirror.
+#
+# One-time setup:
+#   1. Generate a dedicated SSH keypair for this action:
+#        ssh-keygen -t ed25519 -C "github-action-mirror-to-tangled" -f tangled_mirror -N ""
+#   2. Add the *public* key (tangled_mirror.pub) to your tangled.org SSH keys.
+#   3. Add the *private* key (tangled_mirror) as a GitHub repo secret named
+#      TANGLED_SSH_PRIVATE_KEY (Settings → Secrets and variables → Actions).
+#   4. Push to main. Verify the action run succeeds in the GitHub Actions tab.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (full history + tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure SSH agent with tangled key
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.TANGLED_SSH_PRIVATE_KEY }}
+
+      - name: Trust tangled.org host key
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          ssh-keyscan -t ed25519,rsa tangled.org >> ~/.ssh/known_hosts
+
+      - name: Push main + tags to tangled (force, downstream is read-only)
+        env:
+          TANGLED_REMOTE: git@tangled.org:did:plc:36ztbe4eshxih6lkws52fchc
+        run: |
+          git remote add tangled "$TANGLED_REMOTE"
+          git push --force tangled refs/heads/main:refs/heads/main
+          git push --force tangled --tags
